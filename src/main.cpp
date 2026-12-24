@@ -5,7 +5,8 @@
 //   - Up at the top of the list no longer changes the sorting;
 //   - in two-pane menus (container, barter), main-hand left/right switches panes
 //     and the off-hand stick only switches categories;
-//   - in the quantity box, the main-hand stick moves the bar 10 times further.
+//   - in the quantity box, off-hand left/right changes the amount by 1 and up/down
+//     by 5; main-hand left/right changes it by 10 and up/down by 100.
 // The off-hand stick still moves the selection one item at a time.
 //
 // Log: Documents\My Games\Skyrim VR\SKSE\SkyUI_VR-Control_Edit_Uvi.log
@@ -56,8 +57,11 @@ namespace
 	constexpr float SCROLL_SPEED_GENTLE = 20.0f;
 	constexpr float SCROLL_SPEED_FULL = 120.0f;
 
-	// Quantity box: how much further the main-hand stick moves the bar per step.
-	constexpr double QUANTITY_MULTIPLIER = 10.0;
+	// Quantity box: how many items each step of the bar adds or removes.
+	constexpr double QUANTITY_OFF_SIDEWAYS = 1.0;
+	constexpr double QUANTITY_OFF_VERTICAL = 5.0;
+	constexpr double QUANTITY_MAIN_SIDEWAYS = 10.0;
+	constexpr double QUANTITY_MAIN_VERTICAL = 100.0;
 
 	// Limits for the movie dump, so a big inventory can't flood the log.
 	constexpr int MAX_DUMP_DEPTH = 6;
@@ -503,6 +507,7 @@ namespace
 			bool              began{ false };    // true only on the event that starts the push
 			bool              allowed{ false };  // started while the list accepted input
 			bool              used{ false };     // already did its job; ignore until centred
+			bool              vertical{ false };  // started as up/down rather than left/right
 			Clock::time_point last{};
 
 			void Update(float a_x, float a_y, bool a_inputDisabled)
@@ -517,6 +522,7 @@ namespace
 				began = out && !deflected;
 				if (began) {
 					allowed = !a_inputDisabled;
+					vertical = std::abs(a_y) >= std::abs(a_x);
 				} else if (!out) {
 					used = false;
 				}
@@ -556,8 +562,8 @@ namespace
 				if (scroller.IsActive() && mainHand) {
 					scroller.End(state);
 				}
-				if (std::abs(x) > 0.05f) {  // well below where the game starts to react
-					SetQuantityStep(open, mainHand);
+				if (IsQuantityBoxOpen(open)) {
+					return QuantityBox(a_this, a_event, push, open, mainHand);
 				}
 			} else if (push.used) {
 				block = true;
@@ -651,15 +657,47 @@ namespace
 			       categories.Invoke("selectionAtBeginningOfSegment", &first) && first.IsBool() && first.GetBool();
 		}
 
-		// The quantity bar moves by its _snapInterval on every step, so set that to
-		// suit whichever stick is moving.
-		static void SetQuantityStep(OpenList& a_open, bool a_mainHand)
+		static std::string QuantitySliderPath(const OpenList& a_open)
+		{
+			return a_open.root + ".itemCard.QuantitySlider_mc";
+		}
+
+		// SkyUI hides the bar (alpha 0) whenever the quantity box isn't showing.
+		// Message boxes and other lists must keep their normal up and down.
+		static bool IsQuantityBoxOpen(const OpenList& a_open)
+		{
+			RE::GFxValue alpha;
+			return a_open.movie->GetVariable(&alpha, (QuantitySliderPath(a_open) + "._alpha").c_str()) &&
+			       alpha.IsNumber() && alpha.GetNumber() > 0.0;
+		}
+
+		// The bar only knows left and right, so up is sent as right (more) and down
+		// as left (less). The game still handles the repeats while held.
+		static bool QuantityBox(RE::DirectionHandler* a_this, RE::ThumbstickEvent* a_event, const Push& a_push, OpenList& a_open, bool a_mainHand)
+		{
+			// Wait until the direction is clear. It then stays the same for the whole
+			// push, so a slightly diagonal push can't jump between step sizes. A push
+			// that began before the box opened (while scrolling, say) doesn't count.
+			if (!a_push.deflected || a_push.allowed) {
+				return PassCentred(a_this, a_event);
+			}
+
+			if (a_push.vertical) {
+				SetQuantityStep(a_open, a_mainHand ? QUANTITY_MAIN_VERTICAL : QUANTITY_OFF_VERTICAL);
+				return PassAs(a_this, a_event, a_event->yValue, 0.0f);
+			}
+			SetQuantityStep(a_open, a_mainHand ? QUANTITY_MAIN_SIDEWAYS : QUANTITY_OFF_SIDEWAYS);
+			return PassAs(a_this, a_event, a_event->xValue, 0.0f);
+		}
+
+		// The bar moves by its _snapInterval on every step.
+		static void SetQuantityStep(OpenList& a_open, double a_items)
 		{
 			constexpr auto BASE = "uviBaseSnapInterval";  // our own note on the slider
 
 			RE::GFxValue slider;
 			RE::GFxValue current;
-			const auto   path = a_open.root + ".itemCard.QuantitySlider_mc";
+			const auto   path = QuantitySliderPath(a_open);
 			if (!a_open.movie->GetVariable(&slider, path.c_str()) || !IsContainer(slider) ||
 				!slider.GetMember("_snapInterval", &current) || !current.IsNumber()) {
 				return;
@@ -671,7 +709,7 @@ namespace
 				slider.SetMember(BASE, base);
 			}
 
-			const double step = base.GetNumber() * (a_mainHand ? QUANTITY_MULTIPLIER : 1.0);
+			const double step = base.GetNumber() * a_items;
 			if (current.GetNumber() == step) {
 				return;
 			}
@@ -696,10 +734,16 @@ namespace
 
 		static bool PassCentred(RE::DirectionHandler* a_this, RE::ThumbstickEvent* a_event)
 		{
+			return PassAs(a_this, a_event, 0.0f, 0.0f);
+		}
+
+		// Lets the game handle the event as if the stick were somewhere else.
+		static bool PassAs(RE::DirectionHandler* a_this, RE::ThumbstickEvent* a_event, float a_x, float a_y)
+		{
 			const float x = a_event->xValue;
 			const float y = a_event->yValue;
-			a_event->xValue = 0.0f;
-			a_event->yValue = 0.0f;
+			a_event->xValue = a_x;
+			a_event->yValue = a_y;
 			const bool result = func(a_this, a_event);
 			a_event->xValue = x;
 			a_event->yValue = y;
@@ -928,7 +972,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
 	InitializeLog();
-	SKSE::log::info("{} {} loaded (phase 4: pane switching, quantity step)"sv, Plugin::NAME, Plugin::VERSION);
+	SKSE::log::info("{} {} loaded (phase 5: quantity steps 1/5/10/100)"sv, Plugin::NAME, Plugin::VERSION);
 
 	if (!REL::Module::IsVR()) {
 		SKSE::log::info("Not running Skyrim VR; doing nothing");

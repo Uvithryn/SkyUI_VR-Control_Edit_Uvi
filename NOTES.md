@@ -18,7 +18,7 @@ In SkyUI VR's item menus (Inventory, Container, Barter, Gift, Magic, Crafting):
 - **Phase 3 (done, tested 2026-12-24):** the main-hand stick sets `scrollPosition` directly.
   - A selected item that scrolls off screen is deselected. Then off-hand Down picks the
     first row on screen, and Up the last.
-- **Phase 4 (built, not yet tested in game):**
+- **Phase 4 (done, tested 2026-12-24):**
   - Scroll speed has no acceleration over time. It depends only on how far the stick is
     pushed: `20 * push + 100 * push^3` rows per second, so 120 at full tilt.
   - Two-pane menus (`inventoryLists._bTabbed`): main-hand left/right calls `toggleTab`, once
@@ -26,6 +26,15 @@ In SkyUI VR's item menus (Inventory, Container, Barter, Gift, Magic, Crafting):
     of switching panes. Single-pane menus: both sticks switch categories.
   - Quantity box: `itemCard.QuantitySlider_mc._snapInterval` is set to 10x for the main hand
     and back to normal for the off hand.
+- **Phase 5 (built, not yet tested in game):** quantity box steps, up = more:
+
+  | Stick | Left/right | Up/down |
+  |---|---|---|
+  | Off hand | 1 | 5 |
+  | Main hand | 10 | 100 |
+
+  Up/down is passed to the game as right/left. The box counts as open when the slider's
+  `_alpha` is above 0. The direction is fixed at the start of each push.
 
 ## Phase 1 results
 
@@ -67,18 +76,16 @@ named after the project). Close the game first, or the DLL is locked.
   name in VR still needs to be confirmed from the phase 1 dump. Crafting uses
   `CraftingLists.itemList`.
 
-## Phase 4 test procedure
+## Phase 5 test procedure
 
-1. Long list: nudge the main-hand stick, then full tilt, both ways.
-2. Container and barter, main-hand left, then right: each push switches panes once, from any
-   category. Holding doesn't switch again.
-3. Same menus, off-hand left/right through all categories, past both ends: never switches panes.
-4. Inventory and magic menu: main-hand left/right still switches categories.
-5. Quantity box with a big stack: off hand moves by 1, main hand by 10. Alternate between them.
-   Go to both ends: never above the stack size or below the minimum.
-6. Clicking a pane's tab with the pointer still works.
+1. Quantity box with a stack over 200: all four step sizes, both ways, tapping and holding.
+2. Both ends: never above the stack size or below the minimum.
+3. A small stack (under 10).
+4. Push a stick diagonally: the step size shouldn't change during one push.
+5. A yes/no message in a menu, and the soul gem list when recharging: up/down work as before.
+6. After closing the box: scrolling, categories and panes work as before.
 
 ## What to look for in the log
 
-- `Main-hand left/right: switch pane`, `Off-hand left at first category: wrap to last`,
-  `Quantity step: 10` / `1`. `FAILED` on any of them means the SkyUI function wasn't found.
+- `Quantity step: 1 / 5 / 10 / 100` when the stick or direction changes.
+- No `Quantity step` lines at all with the box open: `_alpha` couldn't be read.
