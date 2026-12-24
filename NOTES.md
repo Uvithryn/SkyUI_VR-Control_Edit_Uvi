@@ -26,7 +26,7 @@ In SkyUI VR's item menus (Inventory, Container, Barter, Gift, Magic, Crafting):
     of switching panes. Single-pane menus: both sticks switch categories.
   - Quantity box: `itemCard.QuantitySlider_mc._snapInterval` is set to 10x for the main hand
     and back to normal for the off hand.
-- **Phase 5 (built, not yet tested in game):** quantity box steps, up = more:
+- **Phase 5 (done, tested 2026-12-24):** quantity box steps, up = more:
 
   | Stick | Left/right | Up/down |
   |---|---|---|
@@ -35,6 +35,16 @@ In SkyUI VR's item menus (Inventory, Container, Barter, Gift, Magic, Crafting):
 
   Up/down is passed to the game as right/left. The box counts as open when the slider's
   `_alpha` is above 0. The direction is fixed at the start of each push.
+
+- **Phase 6 (done, settings and live reload tested 2026-12-24):** INI file.
+  - Source: `config/SkyUI_VR-Control_Edit_Uvi.ini`. The build installs only the DLL, so copy
+    the INI by hand when it changes (and don't overwrite edited settings).
+  - Read at startup and again each time a tracked menu opens (`Settings.h`, `LoadSettings`).
+  - A missing file, line or invalid value falls back to the default. The defaults in
+    `Settings.h` and the shipped INI must stay the same.
+  - Acceleration: after `AccelerationDelay` seconds at full tilt (90% or more), multiplies the
+    scroll speed or the quantity step. On by default: 5 seconds, 5x.
+  - Normal log: settings and errors only. `DetailedLog = 1` logs sticks and list changes.
 
 ## Phase 1 results
 
@@ -76,16 +86,38 @@ named after the project). Close the game first, or the DLL is locked.
   name in VR still needs to be confirmed from the phase 1 dump. Crafting uses
   `CraftingLists.itemList`.
 
-## Phase 5 test procedure
+## Release checklist
 
-1. Quantity box with a stack over 200: all four step sizes, both ways, tapping and holding.
-2. Both ends: never above the stack size or below the minimum.
-3. A small stack (under 10).
-4. Push a stick diagonally: the step size shouldn't change during one push.
-5. A yes/no message in a menu, and the soul gem list when recharging: up/down work as before.
-6. After closing the box: scrolling, categories and panes work as before.
+In game:
+
+- [ ] Left-handed mode. The plugin takes odd device numbers as the main hand. CommonLib's
+      `IsPrimaryController` and the HMD HUD notes disagree on whether the game swaps them.
+- [ ] Each `[Features]` setting off on its own: original SkyUI behaviour returns.
+- [ ] No INI file: the log says it uses the defaults, and everything works.
+- [ ] Default deadzone of 0.20 (the last logged test used 0.15).
+- [ ] Yes/no messages, and the soul gem list when recharging: up/down still work.
+- [ ] Gift menu (give a follower or child a gift). Never seen in a log.
+- [ ] Crafting: smithing, tempering, enchanting, alchemy with the current build.
+- [ ] Use, equip, drop, sell and favourite right after scrolling: the right item is affected.
+- [ ] Without SkyUI VR: no crash, sticks work normally.
+- [ ] SkyUI skins such as Dear Diary VR.
+- [ ] Other controllers: Vive wands may use touchpad events that this plugin doesn't handle.
+
+Page and package:
+
+- [ ] Requirements: SKSEVR, VR Address Library, SkyUI VR.
+- [ ] INI from `config/` (`DetailedLog = 0`).
+- [ ] CommonLib is GPL-3.0: include a licence and publish the source.
+
+## Phase 6 test procedure
+
+1. Defaults: everything works as before.
+2. With the game running, change `ScrollSpeedFull`, save, and reopen the menu: new speed.
+3. `AccelerateScrolling = 1`: full tilt speeds up after the delay, easing off slows down.
+4. `AccelerateQuantity = 1`: the same in the quantity box.
+5. Turn each feature off, one at a time: the original SkyUI behaviour returns.
 
 ## What to look for in the log
 
-- `Quantity step: 1 / 5 / 10 / 100` when the stick or direction changes.
-- No `Quantity step` lines at all with the box open: `_alpha` couldn't be read.
+- `Settings loaded`, then `Settings reloaded` after a change, with the values in use.
+- `INI line N: ...` for anything that couldn't be used.
