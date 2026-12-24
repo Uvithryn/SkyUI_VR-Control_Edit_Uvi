@@ -15,18 +15,17 @@ In SkyUI VR's item menus (Inventory, Container, Barter, Gift, Magic, Crafting):
 - **Phase 2 (done, tested 2026-12-24):** hook `DirectionHandler::ProcessThumbstick`
   (VR vfunc 6). When Up would trigger SkyUI's sort, pass the handler a centred stick.
   Applies to both sticks. Skipped while the list's `disableInput` is set (dialogs).
-- **Phase 3 (built, not yet tested in game):** the main-hand stick sets `scrollPosition`
-  directly. Speeds are the `SCROLL_*` constants at the top of `main.cpp`.
+- **Phase 3 (done, tested 2026-12-24):** the main-hand stick sets `scrollPosition` directly.
   - A selected item that scrolls off screen is deselected. Then off-hand Down picks the
     first row on screen, and Up the last.
-  - Main-hand left/right still switches categories.
-
-## Phase 2 results
-
-- Up was blocked at the top in every menu tested; sorting changed only by pointer.
-- Crafting list path: `_root.Menu.CategoryList.itemList`. Barter and gift not seen in a log yet.
-- A held stick moves the selection about 9.5 rows per second, first repeat after 0.5 s.
-- About 20 rows fit on screen. Largest list seen: 629 rows (scroll 0 to 609).
+- **Phase 4 (built, not yet tested in game):**
+  - Scroll speed has no acceleration over time. It depends only on how far the stick is
+    pushed: `20 * push + 100 * push^3` rows per second, so 120 at full tilt.
+  - Two-pane menus (`inventoryLists._bTabbed`): main-hand left/right calls `toggleTab`, once
+    per push. Off-hand Left at the first category wraps to the last (new push only) instead
+    of switching panes. Single-pane menus: both sticks switch categories.
+  - Quantity box: `itemCard.QuantitySlider_mc._snapInterval` is set to 10x for the main hand
+    and back to normal for the off hand.
 
 ## Phase 1 results
 
@@ -68,21 +67,18 @@ named after the project). Close the game first, or the DLL is locked.
   name in VR still needs to be confirmed from the phase 1 dump. Crafting uses
   `CraftingLists.itemList`.
 
-## Phase 3 test procedure
+## Phase 4 test procedure
 
-1. Long list, main-hand stick: flick down (one row), then hold (speeds up), then hold up.
-2. Scroll until the selected item leaves the screen, then off-hand Down. It should pick the
-   first row on screen. Scroll again and try off-hand Up: the last row on screen.
-3. Scroll a little so the selected item stays on screen, then use or equip it. The selection
-   should stay on the same row.
-4. Main-hand left/right: still switches categories.
-5. A list too short to scroll: main-hand up/down does nothing.
-6. Open a quantity box or message, and check that the sticks still work there.
-7. Off-hand Up at the top: still doesn't sort.
-8. Container, magic, shop, crafting.
+1. Long list: nudge the main-hand stick, then full tilt, both ways.
+2. Container and barter, main-hand left, then right: each push switches panes once, from any
+   category. Holding doesn't switch again.
+3. Same menus, off-hand left/right through all categories, past both ends: never switches panes.
+4. Inventory and magic menu: main-hand left/right still switches categories.
+5. Quantity box with a big stack: off hand moves by 1, main hand by 10. Alternate between them.
+   Go to both ends: never above the stack size or below the minimum.
+6. Clicking a pane's tab with the pointer still works.
 
 ## What to look for in the log
 
-- `Main-hand scroll: a -> b of max` after each gesture.
-- `scrollPosition didn't apply at once`: the property setter doesn't work from C++ and the
-  fallback is in use; check that the scrollbar still follows.
+- `Main-hand left/right: switch pane`, `Off-hand left at first category: wrap to last`,
+  `Quantity step: 10` / `1`. `FAILED` on any of them means the SkyUI function wasn't found.

@@ -2,7 +2,10 @@
 //
 // In SkyUI's item menus:
 //   - the main-hand stick scrolls the list instead of moving the selection;
-//   - Up at the top of the list no longer changes the sorting.
+//   - Up at the top of the list no longer changes the sorting;
+//   - in two-pane menus (container, barter), main-hand left/right switches panes
+//     and the off-hand stick only switches categories;
+//   - in the quantity box, the main-hand stick moves the bar 10 times further.
 // The off-hand stick still moves the selection one item at a time.
 //
 // Log: Documents\My Games\Skyrim VR\SKSE\SkyUI_VR-Control_Edit_Uvi.log
@@ -44,12 +47,17 @@ namespace
 		"Crafting Menu"sv,
 	};
 
-	// Main-hand scrolling. For comparison, holding a stick in SkyUI moves the
-	// selection about 9.5 rows per second.
-	constexpr float SCROLL_DEADZONE = 0.25f;    // stick movement below this is ignored
-	constexpr float SCROLL_SPEED_START = 20.0f;  // rows per second, stick fully pushed
-	constexpr float SCROLL_SPEED_MAX = 80.0f;    // rows per second after holding it
-	constexpr float SCROLL_RAMP_SECONDS = 2.0f;  // time to go from start to max speed
+	// Stick movement below this is ignored.
+	constexpr float DEADZONE = 0.25f;
+
+	// Main-hand scrolling, in rows per second. For comparison, holding a stick in
+	// SkyUI moves the selection about 9.5 rows per second. The gentle speed
+	// governs small pushes; the full speed takes over towards full tilt.
+	constexpr float SCROLL_SPEED_GENTLE = 20.0f;
+	constexpr float SCROLL_SPEED_FULL = 120.0f;
+
+	// Quantity box: how much further the main-hand stick moves the bar per step.
+	constexpr double QUANTITY_MULTIPLIER = 10.0;
 
 	// Limits for the movie dump, so a big inventory can't flood the log.
 	constexpr int MAX_DUMP_DEPTH = 6;
@@ -206,9 +214,18 @@ namespace
 
 	// ---- item list ----------------------------------------------------------
 
+	// The parts of the open menu that the sticks act on.
+	struct OpenList
+	{
+		RE::GPtr<RE::GFxMovieView> movie;
+		RE::GFxValue               list;   // the item list
+		RE::GFxValue               panel;  // InventoryLists: holds the item and category lists
+		std::string                root;   // path of the menu itself, e.g. "_root.Menu_mc"
+	};
+
 	// Finds the menu's SkyUI item list. The first path is confirmed in game for
 	// the inventory, magic and container menus; the rest are for crafting.
-	bool FindList(const std::string& a_menuName, RE::GFxMovieView& a_movie, RE::GFxValue& a_list)
+	bool FindList(const std::string& a_menuName, OpenList& a_open)
 	{
 		constexpr std::array PATHS{
 			"_root.Menu_mc.inventoryLists.itemList",
@@ -222,14 +239,19 @@ namespace
 		for (auto path : PATHS) {
 			RE::GFxValue candidate;
 			RE::GFxValue scroll;
-			if (a_movie.GetVariable(&candidate, path) && IsContainer(candidate) &&
+			if (a_open.movie->GetVariable(&candidate, path) && IsContainer(candidate) &&
 				candidate.GetMember("_scrollPosition", &scroll) && scroll.IsNumber()) {
 				std::lock_guard lock(g_lock);
 				if (auto& known = g_listPaths[a_menuName]; known != path) {
 					known = path;
 					SKSE::log::info("Item list in {}: {}", a_menuName, path);
 				}
-				a_list = candidate;
+				a_open.list = candidate;
+
+				const std::string full(path);
+				const auto        panelPath = full.substr(0, full.rfind('.'));
+				a_open.root = panelPath.substr(0, panelPath.rfind('.'));
+				a_open.movie->GetVariable(&a_open.panel, panelPath.c_str());
 				return true;
 			}
 		}
@@ -304,7 +326,7 @@ namespace
 	// Reads the open menu's list and, unless a_log is false, logs it if anything
 	// changed since last time.
 	// Returns false if no tracked menu is open or its list can't be read.
-	bool CheckList(ListState& a_state, RE::GFxValue& a_list, bool a_log = true)
+	bool CheckList(ListState& a_state, OpenList& a_open, bool a_log = true)
 	{
 		static std::string lastMenu;
 		static ListState   last;
@@ -321,21 +343,21 @@ namespace
 		}
 
 		auto ui = RE::UI::GetSingleton();
-		auto movie = ui ? ui->GetMovieView(menu) : nullptr;
-		if (!movie) {
+		a_open.movie = ui ? ui->GetMovieView(menu) : nullptr;
+		if (!a_open.movie) {
 			return false;
 		}
 
-		if (!FindList(menu, *movie, a_list)) {
+		if (!FindList(menu, a_open)) {
 			if (dumpedMenu != menu) {
 				dumpedMenu = menu;
 				SKSE::log::info("No item list found in {}", menu);
-				DumpMovie(menu, *movie);
+				DumpMovie(menu, *a_open.movie);
 			}
 			return false;
 		}
 
-		a_state = ReadList(a_list);
+		a_state = ReadList(a_open.list);
 		if (a_log && (menu != lastMenu || a_state != last)) {
 			SKSE::log::info("  list: {}", a_state.ToString());
 			lastMenu = menu;
@@ -357,7 +379,7 @@ namespace
 		// they still switch categories.
 		static bool Starts(float a_x, float a_y)
 		{
-			return std::abs(a_y) > SCROLL_DEADZONE && std::abs(a_y) >= std::abs(a_x);
+			return std::abs(a_y) > DEADZONE && std::abs(a_y) >= std::abs(a_x);
 		}
 
 		// Forget a gesture whose end was never seen (e.g. the menu closed).
@@ -388,7 +410,7 @@ namespace
 			const float elapsed = (std::min)(Seconds(now - _lastTime), 0.1f);
 			_lastTime = now;
 
-			const float push = std::clamp((std::abs(a_y) - SCROLL_DEADZONE) / (1.0f - SCROLL_DEADZONE), 0.0f, 1.0f);
+			const float push = std::clamp((std::abs(a_y) - DEADZONE) / (1.0f - DEADZONE), 0.0f, 1.0f);
 			if (push <= 0.0f) {
 				return;
 			}
@@ -396,12 +418,12 @@ namespace
 			const int direction = a_y > 0.0f ? -1 : 1;  // stick up = towards the first row
 			if (direction != _direction) {
 				_direction = direction;
-				_held = 0.0f;
 				_rows = 1.0f;  // a quick flick always moves one row
 			} else {
-				_held += elapsed;
-				const float ramp = (std::min)(_held / SCROLL_RAMP_SECONDS, 1.0f);
-				_rows += elapsed * push * std::lerp(SCROLL_SPEED_START, SCROLL_SPEED_MAX, ramp);
+				// The cube keeps gentle pushes slow and reaches full speed at full tilt.
+				const float speed = SCROLL_SPEED_GENTLE * push +
+				                    (SCROLL_SPEED_FULL - SCROLL_SPEED_GENTLE) * push * push * push;
+				_rows += elapsed * speed;
 			}
 
 			const int steps = static_cast<int>(_rows);
@@ -460,7 +482,6 @@ namespace
 		bool              _active{ false };
 		int               _direction{ 0 };
 		int               _startScroll{ 0 };
-		float             _held{ 0.0f };
 		float             _rows{ 0.0f };
 		Clock::time_point _lastTime{};
 	};
@@ -473,10 +494,41 @@ namespace
 	// nothing, and doesn't stay stuck on the previous direction either.
 	struct ThumbstickHook
 	{
+		using Clock = std::chrono::steady_clock;
+
+		// One push of a stick, from leaving the centre until it returns.
+		struct Push
+		{
+			bool              deflected{ false };
+			bool              began{ false };    // true only on the event that starts the push
+			bool              allowed{ false };  // started while the list accepted input
+			bool              used{ false };     // already did its job; ignore until centred
+			Clock::time_point last{};
+
+			void Update(float a_x, float a_y, bool a_inputDisabled)
+			{
+				const auto now = Clock::now();
+				if (now - last > 250ms) {
+					*this = {};  // the end of the last push was never seen
+				}
+				last = now;
+
+				const bool out = (std::max)(std::abs(a_x), std::abs(a_y)) > DEADZONE;
+				began = out && !deflected;
+				if (began) {
+					allowed = !a_inputDisabled;
+				} else if (!out) {
+					used = false;
+				}
+				deflected = out;
+			}
+		};
+
 		static bool thunk(RE::DirectionHandler* a_this, RE::ThumbstickEvent* a_event)
 		{
 			static Scroller scroller;
-			static bool     upHandled = false;  // off hand: this push of Up is used up
+			static Push     mainPush;
+			static Push     offPush;
 
 			if (!a_event) {
 				return func(a_this, a_event);
@@ -487,54 +539,152 @@ namespace
 				scroller.DropIfStale();
 			}
 
-			ListState    state;
-			RE::GFxValue list;
-			if (!CheckList(state, list, !scroller.IsActive())) {
+			ListState state;
+			OpenList  open;
+			if (!CheckList(state, open, !scroller.IsActive())) {
 				return func(a_this, a_event);
 			}
 
 			const float x = a_event->xValue;
 			const float y = a_event->yValue;
+			Push&       push = mainHand ? mainPush : offPush;
+			push.Update(x, y, state.inputDisabled);
 
-			if (mainHand) {
-				if (scroller.IsActive() && ((x == 0.0f && y == 0.0f) || state.inputDisabled)) {
+			bool block = false;
+			if (state.inputDisabled) {
+				// A box is open on top of the list, or the menu is opening or closing.
+				if (scroller.IsActive() && mainHand) {
 					scroller.End(state);
-				} else if (!scroller.IsActive() && !state.inputDisabled && Scroller::Starts(x, y)) {
-					scroller.Begin(state);
 				}
-
-				if (scroller.IsActive()) {
-					scroller.Update(list, state, y);
+				if (std::abs(x) > 0.05f) {  // well below where the game starts to react
+					SetQuantityStep(open, mainHand);
+				}
+			} else if (push.used) {
+				block = true;
+			} else if (mainHand) {
+				if (MainHand(scroller, push, state, open, x, y)) {
 					return PassCentred(a_this, a_event);
 				}
-
-				// The game reacts to very small movements, so without this the
-				// selection could move just before a scroll starts.
-				if (!state.inputDisabled && (std::max)(std::abs(x), std::abs(y)) <= SCROLL_DEADZONE) {
-					return PassCentred(a_this, a_event);
-				}
+			} else {
+				block = OffHand(push, state, open, x, y);
 			}
 
-			const bool up = y > 0.0f && y >= std::abs(x);
-			if (!mainHand && !up) {
-				upHandled = false;
+			LogDecision(*a_event, block);
+			return block ? PassCentred(a_this, a_event) : func(a_this, a_event);
+		}
+
+		// Returns true if the menu shouldn't see this movement.
+		static bool MainHand(Scroller& a_scroller, Push& a_push, const ListState& a_state, OpenList& a_open, float a_x, float a_y)
+		{
+			if (a_scroller.IsActive() && a_x == 0.0f && a_y == 0.0f) {
+				a_scroller.End(a_state);
+			} else if (!a_scroller.IsActive() && Scroller::Starts(a_x, a_y)) {
+				a_scroller.Begin(a_state);
+			}
+			if (a_scroller.IsActive()) {
+				a_scroller.Update(a_open.list, a_state, a_y);
+				return true;
 			}
 
-			bool block = up && !state.inputDisabled && state.AtTop();
-			if (!mainHand && up && !state.inputDisabled) {
-				if (upHandled) {
-					block = true;
-				} else if (state.selected == -1 && state.scroll > 0) {
+			// The game reacts to very small movements, so without this the
+			// selection could move just before a scroll starts.
+			if (!a_push.deflected) {
+				return true;
+			}
+
+			// Left or right. With a single pane there is nothing to switch to, so
+			// the stick switches categories as usual.
+			if (!HasTwoPanes(a_open)) {
+				return false;
+			}
+			if (a_push.allowed) {
+				const bool ok = a_open.panel.Invoke("toggleTab");
+				SKSE::log::info("Main-hand {}: switch pane{}", a_x < 0.0f ? "left" : "right", ok ? "" : " FAILED");
+			}
+			a_push.used = true;  // one switch per push
+			return true;
+		}
+
+		// Returns true if the menu shouldn't see this movement.
+		static bool OffHand(Push& a_push, const ListState& a_state, OpenList& a_open, float a_x, float a_y)
+		{
+			if (a_y > 0.0f && a_y >= std::abs(a_x)) {
+				if (a_push.deflected && a_state.selected == -1 && a_state.scroll > 0) {
 					// Nothing selected after scrolling: Up picks the last row on
 					// screen, just as Down picks the first.
 					const std::array args{ RE::GFxValue(false) };
-					list.Invoke("selectDefaultIndex", args);
-					upHandled = true;
+					a_open.list.Invoke("selectDefaultIndex", args);
+					a_push.used = true;
+					return true;
 				}
+				return a_state.AtTop();  // SkyUI would change the sorting
 			}
 
-			LogDecision(*a_event, up, block);
-			return block ? PassCentred(a_this, a_event) : func(a_this, a_event);
+			// SkyUI VR switches panes on Left at the first category. Wrap around to
+			// the last category instead, as Right already does at the other end.
+			if (a_x < 0.0f && -a_x > std::abs(a_y) && HasTwoPanes(a_open) && AtFirstCategory(a_open)) {
+				// Only a new push wraps. Holding Left stops at the first category.
+				if (a_push.began && a_push.allowed) {
+					RE::GFxValue categories;
+					const bool   ok = a_open.panel.GetMember("categoryList", &categories) &&
+					                categories.Invoke("moveSelectionLeft");
+					SKSE::log::info("Off-hand left at first category: wrap to last{}", ok ? "" : " FAILED");
+					a_push.used = true;
+				}
+				return true;
+			}
+			return false;
+		}
+
+		static bool HasTwoPanes(const OpenList& a_open)
+		{
+			RE::GFxValue tabbed;
+			return IsContainer(a_open.panel) && a_open.panel.GetMember("_bTabbed", &tabbed) && tabbed.IsBool() && tabbed.GetBool();
+		}
+
+		// The same test SkyUI VR uses before switching panes.
+		static bool AtFirstCategory(const OpenList& a_open)
+		{
+			RE::GFxValue categories;
+			RE::GFxValue first;
+			return a_open.panel.GetMember("categoryList", &categories) &&
+			       categories.Invoke("selectionAtBeginningOfSegment", &first) && first.IsBool() && first.GetBool();
+		}
+
+		// The quantity bar moves by its _snapInterval on every step, so set that to
+		// suit whichever stick is moving.
+		static void SetQuantityStep(OpenList& a_open, bool a_mainHand)
+		{
+			constexpr auto BASE = "uviBaseSnapInterval";  // our own note on the slider
+
+			RE::GFxValue slider;
+			RE::GFxValue current;
+			const auto   path = a_open.root + ".itemCard.QuantitySlider_mc";
+			if (!a_open.movie->GetVariable(&slider, path.c_str()) || !IsContainer(slider) ||
+				!slider.GetMember("_snapInterval", &current) || !current.IsNumber()) {
+				return;
+			}
+
+			RE::GFxValue base;
+			if (!slider.GetMember(BASE, &base) || !base.IsNumber()) {
+				base = current;
+				slider.SetMember(BASE, base);
+			}
+
+			const double step = base.GetNumber() * (a_mainHand ? QUANTITY_MULTIPLIER : 1.0);
+			if (current.GetNumber() == step) {
+				return;
+			}
+			slider.SetMember("_snapInterval", RE::GFxValue(step));
+
+			// With snapping on, the bar rounds to whole steps and could go past the
+			// stack size. Amounts are whole numbers without it anyway.
+			RE::GFxValue snapping;
+			const bool   snaps = slider.GetMember("_snapping", &snapping) && snapping.IsBool() && snapping.GetBool();
+			if (snaps) {
+				slider.SetMember("_snapping", RE::GFxValue(false));
+			}
+			SKSE::log::info("Quantity step: {}{}", step, snaps ? " (snapping turned off)" : "");
 		}
 
 		// VR controllers come in pairs from device 3 up: odd = main hand.
@@ -557,13 +707,15 @@ namespace
 		}
 
 		// One line per change, not per frame.
-		static void LogDecision(const RE::ThumbstickEvent& a_event, bool a_up, bool a_block)
+		static void LogDecision(const RE::ThumbstickEvent& a_event, bool a_block)
 		{
 			const float x = a_event.xValue;
 			const float y = a_event.yValue;
 			const char* what = "centred";
-			if (a_up) {
-				what = a_block ? "Up BLOCKED" : "Up passed";
+			if (a_block) {
+				what = "BLOCKED";
+			} else if (y > 0.0f && y >= std::abs(x)) {
+				what = "Up passed";
 			} else if (y < 0.0f && -y >= std::abs(x)) {
 				what = "Down passed";
 			} else if (x != 0.0f) {
@@ -699,9 +851,9 @@ namespace
 					if (down) {
 						// Direct call, not a UI task: CheckList keeps state, so
 						// it must stay on the input thread like the stick hook.
-						ListState    state;
-						RE::GFxValue list;
-						CheckList(state, list);
+						ListState state;
+						OpenList  open;
+						CheckList(state, open);
 					}
 					break;
 				}
@@ -776,7 +928,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
 	InitializeLog();
-	SKSE::log::info("{} {} loaded (phase 3: main-hand scrolling)"sv, Plugin::NAME, Plugin::VERSION);
+	SKSE::log::info("{} {} loaded (phase 4: pane switching, quantity step)"sv, Plugin::NAME, Plugin::VERSION);
 
 	if (!REL::Module::IsVR()) {
 		SKSE::log::info("Not running Skyrim VR; doing nothing");
