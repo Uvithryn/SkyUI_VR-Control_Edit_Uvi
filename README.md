@@ -1,4 +1,4 @@
-# SkyUI VR Control Edit (Skyrim VR)
+# SkyUI VR - Improved Controls
 
 An SKSE plugin for Skyrim VR that improves the thumbstick controls in SkyUI VR's item menus: smooth scrolling, no accidental sorting, quick switching between panes, and faster quantity selection. It changes no SkyUI files, so it works alongside SkyUI skins such as Dear Diary VR.
 
@@ -63,7 +63,7 @@ xmake
 
 ## License
 
-SkyUI VR Control Edit is free software, released under the [GNU General Public License v3.0](LICENSE).
+SkyUI VR - Improved Controls is free software, released under the [GNU General Public License v3.0](LICENSE).
 
 ## Credits
 
