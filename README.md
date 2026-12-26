@@ -2,6 +2,8 @@
 
 An SKSE plugin for Skyrim VR that improves the thumbstick controls in SkyUI VR's item menus: smooth scrolling, no accidental sorting, quick switching between panes, and faster quantity selection. It changes no SkyUI files, so it works alongside SkyUI skins such as Dear Diary VR.
 
+**Download and full description:** [SkyUI VR - Improved Controls on Nexus Mods](https://www.nexusmods.com/skyrimspecialedition/mods/205529)
+
 ## Features
 
 "Main hand" is normally the right stick and "off hand" the left stick. The game's left-handed mode reverses them.
