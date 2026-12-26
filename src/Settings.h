@@ -20,6 +20,7 @@ struct Settings
 	bool mainHandSwitchesPane{ true };
 	bool offHandStaysInPane{ true };
 	bool quantitySteps{ true };
+	bool swapSticks{ false };
 
 	// [Scrolling]
 	float scrollSpeedGentle{ 20.0f };
@@ -146,6 +147,7 @@ private:
 			{ .name = "MainHandSwitchesPane", .flag = &mainHandSwitchesPane },
 			{ .name = "OffHandStaysInPane", .flag = &offHandStaysInPane },
 			{ .name = "QuantitySteps", .flag = &quantitySteps },
+			{ .name = "SwapSticks", .flag = &swapSticks },
 			{ .name = "ScrollSpeedGentle", .real = &scrollSpeedGentle, .low = 1.0f, .high = 1000.0f },
 			{ .name = "ScrollSpeedFull", .real = &scrollSpeedFull, .low = 1.0f, .high = 1000.0f },
 			{ .name = "Deadzone", .real = &deadzone, .low = 0.05f, .high = 0.8f },

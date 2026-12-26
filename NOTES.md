@@ -90,18 +90,21 @@ named after the project). Close the game first, or the DLL is locked.
 
 In game:
 
-- [ ] Left-handed mode. The plugin takes odd device numbers as the main hand. CommonLib's
-      `IsPrimaryController` and the HMD HUD notes disagree on whether the game swaps them.
-- [ ] Each `[Features]` setting off on its own: original SkyUI behaviour returns.
-- [ ] No INI file: the log says it uses the defaults, and everything works.
-- [ ] Default deadzone of 0.20 (the last logged test used 0.15).
-- [ ] Yes/no messages, and the soul gem list when recharging: up/down still work.
+- [x] Left-handed mode: the game swaps the controllers itself, so odd device numbers are
+      always the main hand.
+- [x] `SwapSticks = 1`: every stick job swaps, in lists, two-pane menus and the quantity box.
+- [x] Up with nothing selected: picks the top item at the top of a list, or the last item on
+      screen further down.
+- [x] Each `[Features]` setting off on its own: original SkyUI behaviour returns.
+- [x] No INI file: the log says it uses the defaults, and everything works.
+- [x] Default deadzone of 0.20 (the last logged test used 0.15).
+- [x] Yes/no messages, and the soul gem list when recharging: up/down still work.
 - [ ] Gift menu (give a follower or child a gift). Never seen in a log.
-- [ ] Crafting: smithing, tempering, enchanting, alchemy with the current build.
-- [ ] Use, equip, drop, sell and favourite right after scrolling: the right item is affected.
+- [x] Crafting: smithing, tempering, enchanting, alchemy with the current build.
+- [x] Use, equip, drop, sell and favourite right after scrolling: the right item is affected.
 - [ ] Without SkyUI VR: no crash, sticks work normally.
-- [ ] SkyUI skins such as Dear Diary VR.
-- [ ] Other controllers: Vive wands may use touchpad events that this plugin doesn't handle.
+- [x] SkyUI skins: Dear Diary VR.
+- [x] Only tested on Quest 3; say so on the mod page. Vive wands may use touchpad events that this plugin doesn't handle.
 
 Page and package:
 

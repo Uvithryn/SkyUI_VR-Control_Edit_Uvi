@@ -113,8 +113,8 @@ namespace
 				SKSE::log::warn("{}", warning);
 			}
 			const auto& s = loaded;
-			SKSE::log::info("  features: scroll={} blockSort={} mainPane={} offPane={} quantity={}",
-				s.mainHandScroll, s.blockSortOnUp, s.mainHandSwitchesPane, s.offHandStaysInPane, s.quantitySteps);
+			SKSE::log::info("  features: scroll={} blockSort={} mainPane={} offPane={} quantity={} swapSticks={}",
+				s.mainHandScroll, s.blockSortOnUp, s.mainHandSwitchesPane, s.offHandStaysInPane, s.quantitySteps, s.swapSticks);
 			SKSE::log::info("  scroll: gentle={} full={} deadzone={}; quantity: off={}/{} main={}/{}",
 				s.scrollSpeedGentle, s.scrollSpeedFull, s.deadzone,
 				s.offHandLeftRight, s.offHandUpDown, s.mainHandLeftRight, s.mainHandUpDown);
@@ -663,7 +663,7 @@ namespace
 			}
 
 			if (std::abs(a_y) >= std::abs(a_x)) {
-				return WouldSort(a_state, a_x, a_y);  // only reached with scrolling off
+				return Up(a_push, a_state, a_open, a_x, a_y);  // only reached with scrolling off
 			}
 
 			// Left or right. With a single pane there is nothing to switch to, so
@@ -692,19 +692,32 @@ namespace
 			return g_settings.blockSortOnUp && a_y > 0.0f && a_y >= std::abs(a_x) && a_state.AtTop();
 		}
 
+		// Handles Up for a stick that moves the selection. Also gets Down, which it
+		// leaves to the menu. Returns true if the menu shouldn't see this movement.
+		static bool Up(Push& a_push, const ListState& a_state, OpenList& a_open, float a_x, float a_y)
+		{
+			if (a_y <= 0.0f) {
+				return false;
+			}
+
+			// With nothing selected, Up picks an item instead of sorting: the first one
+			// at the top of the list, or the last one on screen further down. (Further
+			// down, that applies even if sorting on Up is allowed.)
+			const bool atTop = a_state.scroll <= 0;
+			if (a_state.selected == -1 && a_push.deflected && (g_settings.blockSortOnUp || !atTop)) {
+				const std::array args{ RE::GFxValue(atTop) };
+				a_open.list.Invoke("selectDefaultIndex", args);
+				a_push.used = true;  // don't move again until the next push
+				return true;
+			}
+			return WouldSort(a_state, a_x, a_y);
+		}
+
 		// Returns true if the menu shouldn't see this movement.
 		static bool OffHand(Push& a_push, const ListState& a_state, OpenList& a_open, float a_x, float a_y)
 		{
 			if (a_y > 0.0f && a_y >= std::abs(a_x)) {
-				if (g_settings.mainHandScroll && a_push.deflected && a_state.selected == -1 && a_state.scroll > 0) {
-					// Nothing selected after scrolling: Up picks the last row on
-					// screen, just as Down picks the first.
-					const std::array args{ RE::GFxValue(false) };
-					a_open.list.Invoke("selectDefaultIndex", args);
-					a_push.used = true;
-					return true;
-				}
-				return WouldSort(a_state, a_x, a_y);
+				return Up(a_push, a_state, a_open, a_x, a_y);
 			}
 
 			// SkyUI VR switches panes on Left at the first category. Wrap around to
@@ -816,11 +829,14 @@ namespace
 			SKSE::log::debug("Quantity step: {}{}", step, snaps ? " (snapping turned off)" : "");
 		}
 
-		// VR controllers come in pairs from device 3 up: odd = main hand.
+		// Whether this stick does the main-hand jobs. VR controllers come in pairs
+		// from device 3 up: odd = main hand. The game swaps them itself in left-handed
+		// mode; SwapSticks reverses whichever way round that is.
 		static bool IsMainHand(const RE::ThumbstickEvent& a_event)
 		{
-			const int device = static_cast<int>(a_event.device.get());
-			return device >= 3 && device <= 12 && device % 2 == 1;
+			const int  device = static_cast<int>(a_event.device.get());
+			const bool main = device >= 3 && device <= 12 && device % 2 == 1;
+			return main != g_settings.swapSticks;
 		}
 
 		static bool PassCentred(RE::DirectionHandler* a_this, RE::ThumbstickEvent* a_event)
