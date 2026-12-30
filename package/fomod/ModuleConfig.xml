@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://qconsulting.ca/fo3/ModConfig5.0.xsd">
+	<moduleName>SkyUI VR - Improved Controls</moduleName>
+	<requiredInstallFiles>
+		<folder source="Core" destination="" />
+	</requiredInstallFiles>
+	<installSteps order="Explicit">
+		<installStep name="Settings menu">
+			<optionalFileGroups order="Explicit">
+				<group name="Mod Configuration Menu (MCM)" type="SelectExactlyOne">
+					<plugins order="Explicit">
+						<plugin name="No MCM">
+							<description>Install only the SKSE plugin. You can change the settings in its INI file, which the mod creates the first time you start the game.&#13;&#10;&#13;&#10;Uses no plugin slot and adds nothing to your save, so it's 100% safe to install or uninstall at any time.</description>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+						<plugin name="Install the MCM">
+							<description>Change the settings in game, in SkyUI's Mod Configuration menu. The mod works the same either way.&#13;&#10;&#13;&#10;PLUGIN SLOT: this adds a light (ESL-flagged) .esp. With Skyrim VR ESL Support, it doesn't use up a normal plugin slot. Without it, the .esp still works, but takes one of your limited plugin slots.&#13;&#10;&#13;&#10;UNINSTALLING: it should be safe to remove the MCM in the middle of a playthrough, but it does leave a little unused script data in your save. If you never install it, the mod is 100% safe to install or uninstall at any time.</description>
+							<files>
+								<folder source="MCM" destination="" />
+							</files>
+							<typeDescriptor>
+								<type name="Optional" />
+							</typeDescriptor>
+						</plugin>
+					</plugins>
+				</group>
+			</optionalFileGroups>
+		</installStep>
+	</installSteps>
+</config>

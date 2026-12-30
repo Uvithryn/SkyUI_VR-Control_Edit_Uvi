@@ -24,9 +24,12 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -92,16 +95,70 @@ namespace
 		spdlog::set_pattern("[%H:%M:%S.%e] %v"s);
 	}
 
+	// Guards the INI file. The game's input reads it, and the MCM's script, which
+	// runs on another thread, reads and writes it.
+	std::mutex g_iniLock;
+
+	std::string IniPath()
+	{
+		return std::format("Data/SKSE/Plugins/{}.ini", Plugin::NAME);
+	}
+
+	std::optional<std::string> ReadIni()
+	{
+		std::ifstream file(IniPath(), std::ios::binary);
+		if (!file) {
+			return std::nullopt;
+		}
+		return std::string(std::istreambuf_iterator<char>(file), {});
+	}
+
+	// Writes in place rather than through a temporary file, so that mod managers
+	// keep the file where the player has it.
+	bool WriteIni(const std::string& a_text)
+	{
+		std::ofstream file(IniPath(), std::ios::binary | std::ios::trunc);
+		file << a_text;
+		file.close();
+		if (!file) {
+			SKSE::log::error("Couldn't write {}", IniPath());
+			return false;
+		}
+		return true;
+	}
+
+	// Creates the INI if there isn't one, and adds any settings it doesn't have.
+	void PrepareIni()
+	{
+		std::lock_guard lock(g_iniLock);
+		const auto      text = ReadIni();
+		if (!text || text->find_first_not_of(" \t\r\n") == std::string::npos) {
+			std::error_code error;
+			if (!text && std::filesystem::exists(IniPath(), error)) {
+				SKSE::log::error("Couldn't read {}, so it was left alone", IniPath());
+			} else if (WriteIni(Settings::DefaultText())) {
+				SKSE::log::info("Created {}", IniPath());
+			}
+		} else if (!Settings::CanEdit(*text)) {
+			SKSE::log::warn("The INI isn't plain text. Save it as ANSI or UTF-8, or delete it to get a new one");
+		} else if (const auto full = Settings::Complete(*text); full != *text) {
+			if (WriteIni(full)) {
+				SKSE::log::info("Added the settings that were missing from the INI");
+			}
+		}
+	}
+
 	void LoadSettings()
 	{
-		const auto path = std::format("Data/SKSE/Plugins/{}.ini", Plugin::NAME);
-
 		Settings                 loaded;
 		std::vector<std::string> warnings;
-		std::ifstream            file(path);
-		const bool               found = file.is_open();
-		if (found) {
-			loaded = Settings::Parse(file, [&](const std::string& a_text) { warnings.push_back(a_text); });
+		bool                     found = false;
+		{
+			std::lock_guard lock(g_iniLock);
+			if (const auto text = ReadIni()) {
+				found = true;
+				loaded = Settings::Parse(*text, [&](const std::string& a_text) { warnings.push_back(a_text); });
+			}
 		}
 
 		// This runs every time a menu opens, so only report what's new.
@@ -1041,6 +1098,76 @@ namespace
 
 	// ---- SKSE lifecycle ---------------------------------------------------
 
+	// Papyrus functions for the optional MCM (UviSkyUIVRControlsMCM.psc). They only
+	// touch the INI file. The menus pick up changes the next time one opens.
+	namespace Mcm
+	{
+		constexpr auto SCRIPT = "UviSkyUIVRControlsMCM"sv;
+
+		std::optional<Settings::Value> Find(const RE::BSFixedString& a_name)
+		{
+			std::lock_guard lock(g_iniLock);
+			Settings        settings;
+			if (const auto text = ReadIni()) {
+				settings = Settings::Parse(*text, [](const std::string&) {});
+			}
+			return settings.Find(a_name.c_str() ? a_name.c_str() : "");
+		}
+
+		bool IsPluginLoaded(RE::StaticFunctionTag*)
+		{
+			return true;
+		}
+
+		float GetSetting(RE::StaticFunctionTag*, RE::BSFixedString a_name)
+		{
+			const auto value = Find(a_name);
+			return value ? value->current : 0.0f;
+		}
+
+		float GetDefault(RE::StaticFunctionTag*, RE::BSFixedString a_name)
+		{
+			const auto value = Find(a_name);
+			return value ? value->standard : 0.0f;
+		}
+
+		// Returns whether it was saved.
+		bool SetSetting(RE::StaticFunctionTag*, RE::BSFixedString a_name, float a_value)
+		{
+			const std::string name = a_name.c_str() ? a_name.c_str() : "";
+			std::lock_guard   lock(g_iniLock);
+			const auto        old = ReadIni();
+			std::error_code   error;
+			if (!old && std::filesystem::exists(IniPath(), error)) {
+				SKSE::log::error("Couldn't read {}, so {} wasn't changed", IniPath(), name);
+				return false;
+			}
+			const auto        text = Settings::Change(old.value_or(""), name, a_value);
+			if (!text) {
+				SKSE::log::error("The MCM couldn't change {}", name);
+				return false;
+			}
+			if (old && *old == *text) {
+				return true;
+			}
+			if (!WriteIni(*text)) {
+				return false;
+			}
+			SKSE::log::info("MCM: {} = {}", name, a_value);
+			g_reloadSettings = true;
+			return true;
+		}
+
+		bool Register(RE::BSScript::IVirtualMachine* a_vm)
+		{
+			a_vm->RegisterFunction("IsPluginLoaded"sv, SCRIPT, IsPluginLoaded);
+			a_vm->RegisterFunction("GetSetting"sv, SCRIPT, GetSetting);
+			a_vm->RegisterFunction("GetDefault"sv, SCRIPT, GetDefault);
+			a_vm->RegisterFunction("SetSetting"sv, SCRIPT, SetSetting);
+			return true;
+		}
+	}
+
 	void OnMessage(SKSE::MessagingInterface::Message* a_msg)
 	{
 		switch (a_msg->type) {
@@ -1092,8 +1219,12 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 		return true;
 	}
 
+	PrepareIni();
 	LoadSettings();
 	InstallThumbstickHook();
+	if (auto* papyrus = SKSE::GetPapyrusInterface()) {
+		papyrus->Register(Mcm::Register);
+	}
 	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	return true;
 }

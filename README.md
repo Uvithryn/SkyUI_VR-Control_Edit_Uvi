@@ -33,7 +33,11 @@ Tested on a Quest 3 with SkyUI VR 1.2.2, in right-handed and left-handed modes, 
 
 ## Configuration
 
-Settings are in `Data/SKSE/Plugins/SkyUI_VR-Control_Edit_Uvi.ini`, with an explanation of each one. You can turn each feature on or off, change the speeds, step sizes and acceleration, and swap the two sticks. Changes take effect the next time you open one of the menus, without restarting the game.
+You can turn each feature on or off, change the speeds, step sizes and acceleration, and swap the two sticks, either in the optional MCM or in `Data/SKSE/Plugins/SkyUI_VR-Control_Edit_Uvi.ini`. Changes take effect the next time you open one of the menus, without restarting the game.
+
+The mod doesn't ship with the INI, so updating can't overwrite anyone's settings. The plugin creates it on first launch, with an explanation of each setting. If settings are missing from an existing INI, the plugin adds them with their defaults and leaves everything else as it was.
+
+The MCM is a light (ESL-flagged) `.esp`. Without Skyrim VR ESL Support, it takes a normal plugin slot. It reads and writes the INI, and keeps no settings in the save.
 
 If something goes wrong, set `DetailedLog = 1`, reproduce the problem, and include `Documents/My Games/Skyrim VR/SKSE/SkyUI_VR-Control_Edit_Uvi.log` in your report.
 
@@ -60,8 +64,11 @@ xmake
 ## Layout
 
 - `src/main.cpp`: the plugin.
-- `src/Settings.h`: the settings, their defaults, and the INI reader.
-- `config/`: the INI file that ships with the mod. Copy it next to the DLL, in `Data/SKSE/Plugins/`.
+- `src/Settings.h`: the settings, their defaults and explanations, and the code that reads, creates and updates the INI.
+- `package/fomod/`: the installer.
+- `package/MCM/`: the optional MCM: its plugin, script and script source.
+- `tools/build_mcm.py`: compiles the MCM's script and writes its plugin. It needs the Creation Kit's Papyrus compiler, and the script sources for Skyrim, SKSE and SkyUI.
+- `tools/make_release.py`: packs the built plugin, the MCM and the installer into `dist/`.
 
 ## License
 
